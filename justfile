@@ -83,7 +83,7 @@ schemathesis:
     scripts/schemathesis/run.sh
 
 # Everything CI checks.
-check: fmt-check lint deny typos sqlx-check test openapi-check
+check: fmt-check lint deny typos sqlx-check test openapi-check script-tests
 
 fmt:
     cargo fmt
@@ -99,6 +99,10 @@ deny:
 
 typos:
     typos
+
+# The deploy scripts, against fake gcloud, curl, docker and trivy commands. Needs jq.
+script-tests:
+    .github/scripts/deploy/tests/push-image.test.sh
 
 # The tests; arguments filter them, such as `just test golden`.
 test *filters:
