@@ -37,12 +37,13 @@ chmod +x "$bin"/*
 
 failures=0
 
-# run <name> <expected exit: ok|fail> <expected: push|scan|none> -- the fake's answer is in the env.
+# run <name> <expected exit: ok|fail> <expected: push|scan|none> -- the fake's answer is in the env,
+# and IMAGE_UNDER_TEST names the image (default: a single-segment one).
 run() {
   local name="$1" want_exit="$2" want_call="$3" got_exit=0
   : >"$work/calls"
   PATH="$bin:$PATH" CALLS="$work/calls" \
-    IMAGE="us-central1-docker.pkg.dev/proj/repo/frubble-osiris:abc123" \
+    IMAGE="${IMAGE_UNDER_TEST:-us-central1-docker.pkg.dev/proj/repo/frubble-osiris:abc123}" \
     LOCAL_IMAGE="frubble-osiris:abc123" IMAGE_TAR="$work/image.tar" \
     "$script" >"$work/out" 2>&1 || got_exit=$?
 
@@ -82,6 +83,36 @@ FAKE_CURL_STATUS=404 FAKE_CURL_BODY='' run "a 404 with no body aborts" fail none
 FAKE_CURL_STATUS=401 FAKE_CURL_BODY='{"error":{"status":"UNAUTHENTICATED"}}' run "an auth error aborts" fail none
 FAKE_CURL_STATUS=503 FAKE_CURL_BODY='{"error":{"status":"UNAVAILABLE"}}' run "a server error aborts" fail none
 FAKE_CURL_STATUS=000 FAKE_CURL_EXIT=7 run "a network failure aborts" fail none
+
+# What the lookup asked: the URL for a nested image name, and no token on the command line.
+asked_for() {
+  local name="$1" url="$2"
+  if grep -qF -- "$url" "$work/calls" && ! grep -q 'fake-token' <(grep '^curl' "$work/calls"); then
+    echo "ok   $name"
+  else
+    echo "FAIL $name"
+    sed 's/^/     /' "$work/calls"
+    failures=$((failures + 1))
+  fi
+}
+
+IMAGE_UNDER_TEST="europe-west1-docker.pkg.dev/proj/repo/team/app:v1" \
+  FAKE_CURL_STATUS=404 FAKE_CURL_BODY="$miss" run "a nested image name is looked up and pushed" ok push
+asked_for "the lookup URL has the location, the nested image as team%2Fapp, and the tag; the token is not an argument" \
+  "https://artifactregistry.googleapis.com/v1/projects/proj/locations/europe-west1/repositories/repo/packages/team%2Fapp/tags/v1"
+
+# An IMAGE the script cannot place on Artifact Registry stops before any lookup or push.
+export FAKE_CURL_STATUS=404 FAKE_CURL_BODY="$miss"
+for bad in \
+  "ghcr.io/proj/repo/app:abc" \
+  "us-central1-docker.pkg.dev/proj/repo/app" \
+  "us-central1-docker.pkg.dev/proj/repo/app:" \
+  "us-central1-docker.pkg.dev/proj/app:abc" \
+  "us-central1-docker.pkg.dev/proj:abc" \
+  "us-central1-docker.pkg.dev//repo/app:abc"; do
+  IMAGE_UNDER_TEST="$bad" run "refuses $bad" fail none
+  ! grep -q '^curl' "$work/calls" || { echo "FAIL refuses $bad: it still asked the registry"; failures=$((failures + 1)); }
+done
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"

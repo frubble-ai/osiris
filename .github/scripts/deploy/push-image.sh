@@ -26,13 +26,21 @@ case "$registry" in
     ;;
 esac
 path="${IMAGE#*/}"
+# The tag is what follows the colon in the last path segment; without one the image has no tag.
+case "${path##*/}" in
+  *:?*) ;;
+  *)
+    echo "::error::IMAGE has no tag: '$IMAGE'"
+    exit 1
+    ;;
+esac
 tag="${path##*:}"
 path="${path%:*}"
 project="${path%%/*}"
 path="${path#*/}"
 repository="${path%%/*}"
 package="${path#*/}"
-if [ "$tag" = "$IMAGE" ] || [ -z "$project" ] || [ -z "$repository" ] || [ -z "$package" ] || [ "$package" = "$path" ]; then
+if [ -z "$project" ] || [ -z "$repository" ] || [ -z "$package" ] || [ "$package" = "$path" ]; then
   echo "::error::IMAGE is not <registry>/<project>/<repository>/<image>:<tag>: '$IMAGE'"
   exit 1
 fi
