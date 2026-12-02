@@ -81,6 +81,8 @@ jobs:
           tool: typos,cocogitto
       - name: Spelling
         run: typos
+      - name: Deploy scripts
+        run: .github/scripts/deploy/tests/push-image.test.sh
       - name: Every commit is a Conventional Commit
         if: github.event_name == 'pull_request'
         env:
